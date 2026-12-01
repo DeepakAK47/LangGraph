@@ -1,9 +1,13 @@
+import os
 from langchain_google_genai import ChatGoogleGenerativeAI
 from dotenv import load_dotenv
 from langchain_core.prompts import PromptTemplate
 from langchain_core.output_parsers import StrOutputParser
 
 load_dotenv()
+
+# Assigning a particular name to this project
+os.environ['LANGCHAIN_PROJECT'] = 'Sequencial Project'
 
 prompt1 = PromptTemplate(
     template='Generate a detailed report on {topic}',
