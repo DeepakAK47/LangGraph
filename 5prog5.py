@@ -15,7 +15,7 @@ from langchain_core.output_parsers import StrOutputParser
 
 load_dotenv()
 
-PDF_PATH = "islr.pdf"  # <- change to your file
+PDF_PATH = "1Resume.pdf"  # <- change to your file
 
 # ----------------- helpers (not traced individually) -----------------
 @traceable(name="load_pdf")

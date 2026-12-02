@@ -9,11 +9,11 @@ from langchain_google_genai import (
 )
 from langchain_community.document_loaders import PyPDFLoader
 from langchain.text_splitter import RecursiveCharacterTextSplitter
-from langchain_openai import OpenAIEmbeddings, ChatOpenAI
 from langchain_community.vectorstores import FAISS
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.runnables import RunnableParallel, RunnablePassthrough, RunnableLambda
 from langchain_core.output_parsers import StrOutputParser
+os.environ['LANGCHAIN_PROJECT'] = 'parallel processing'
 
 # --- LangSmith env (make sure these are set) ---
 # LANGCHAIN_TRACING_V2=true
@@ -22,7 +22,7 @@ from langchain_core.output_parsers import StrOutputParser
 
 load_dotenv()
 
-PDF_PATH = "islr.pdf"  # change to your file
+PDF_PATH = "1Resume.pdf"  # change to your file
 
 # loading pdf file
 @traceable(name="load_pdf")
@@ -65,7 +65,7 @@ def format_docs(docs):
 
 # Build the index under traced setup
 vectorstore = setup_pipeline(PDF_PATH)
-retriever = vectorstore.as_retriever(search_type="similarity", search_kwargs={"k": 4})
+retriever = vectorstore.as_retriever(search_type="similarity", search_kwargs={"k": 5})
 
 parallel = RunnableParallel({
     "context": retriever | RunnableLambda(format_docs),
