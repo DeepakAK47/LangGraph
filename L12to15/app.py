@@ -24,7 +24,7 @@ class State(TypedDict):
 # ============================================================
 # 3. Initialize LLM
 # ============================================================
-llm = ChatGoogleGenerativeAI(model="gemini-3.8-flash", temperature=0.7)
+llm = ChatGoogleGenerativeAI(model="gemini-3.5-flash-lite", temperature=0.7)
 
 def text_from_content(content):
     if isinstance(content, str):
