@@ -3,6 +3,12 @@ import uuid
 from langchain_core.messages import HumanMessage, AIMessage
 import streamlit as st
 from dotenv import load_dotenv
+from langchain_core.tools import tool
+from langgraph.prebuilt import ToolNode,tools_condition
+from langchain_community.tools.tavily_search import TavilySearchResults
+import yfinance as yf
+import os
+
     
 # Load environment variables
 load_dotenv()
@@ -21,10 +27,6 @@ from typing import TypedDict, Annotated # it is use use to combined the previous
 class State(TypedDict):
     messages: Annotated[list, add_messages]
 
-# ============================================================
-# 3. Initialize LLM
-# ============================================================
-llm = ChatGoogleGenerativeAI(model="gemini-3.5-flash-lite", temperature=0.7)
 
 def text_from_content(content):
     if isinstance(content, str):
@@ -52,13 +54,66 @@ def chatbot_node(state: State):
         return {"messages": [response]}
     return {"messages": [AIMessage(content="No response was returned.")]}
 
+
+# -----------------defining tools----------------------
+@tool
+def search_internet(query:str)->str:
+    """ use internet for searching querry like as news, recent updates ans what you do not know
+    """
+    search = TavilySearchResults(max_results=3,tavily_api_key=os.getenv("TAVILY_API_KEY"))
+    result = search.invoke(query)
+    return "\n\n".join([r["content"] for r in result])
+
+@tool
+def get_stock_price(symbol:str)->str:
+    """ Get the current stock price for the given symbol (e.g. TSLA,AAPL etc)"""
+    try:
+        ticker = yf.Ticker(symbol)
+        data = ticker.history(period='1d')
+        if data.empty:
+            return f"could not find the stock price{symbol}"
+        price = data["close"].iloc[-1]
+        return f"the price of {symbol} is ${price:.2f}"
+    except Exception as e:
+        return f"error in fetching the stock price {e}"
+tools = [search_internet,get_stock_price]    
+
+
+# ============================================================
+#  Initialize LLM
+# ============================================================
+llm = ChatGoogleGenerativeAI(model="gemini-3.8-flash", temperature=0.7)
+llm_with_tools = llm.bind_tools(tools)
+
+
+# -------------------Agent Node---------------------------
+def agent_node(state:State):
+    response = llm_with_tools.invoke(state["messages"])
+    return {"messages" : [response]}
+
+
+
+
+
 # ============================================================
 # 4. Build graph + SQLite persistence
 # ============================================================
 builder = StateGraph(State)
-builder.add_node("chatbot", chatbot_node)
-builder.add_edge(START, "chatbot")
-builder.add_edge("chatbot", END)
+builder.add_node("agent",agent_node)
+builder.add_node("tools",ToolNode(tools))
+
+# -----------------adding edges of the graph----------------
+builder.add_edge(START,"agent")
+builder.add_conditional_edges(
+    "agent",
+    tools_condition,
+    {"tools": "tools","__end__":END}
+)
+builder.add_edge("tools","agent")
+
+
+
+
 
 # Key: use SqliteSaver instead of MemorySaver
 DB_PATH = "chat_history.db"
@@ -66,7 +121,6 @@ conn = sqlite3.connect(DB_PATH, check_same_thread=False)
 checkpointer = SqliteSaver(conn)
 
 graph = builder.compile(checkpointer=checkpointer)
-
 with conn:
     conn.execute(
         """
@@ -147,20 +201,22 @@ for msg in history_messages:
 # 7. User input + streaming response
 # ============================================================
 if prompt := st.chat_input("Type your message..."):
-    # Display user message
     with st.chat_message("user"):
         st.markdown(prompt)
     
-    # Streaming call to graph
     with st.chat_message("assistant"):
-        def stream_response():
-            for chunk, metadata in graph.stream(
-                {"messages": [("user", prompt)]},
-                config=config,
-                stream_mode="messages"
-            ):
-                text = text_from_content(chunk.content)
-                if text:
-                    yield text
-        
-        response_text = st.write_stream(stream_response())
+        # Use updates mode to see step-by-step changes
+        for event in graph.stream(
+            {"messages": [("user", prompt)]},
+            config=config,
+            stream_mode="updates"
+        ):
+            for node_name, update in event.items():
+                if node_name == "agent":
+                    msg = update["messages"][-1]
+                    if msg.tool_calls:
+                        st.caption(f"🔧 Calling tools: {[t['name'] for t in msg.tool_calls]}")
+                    elif msg.content:
+                        st.markdown(text_from_content(msg.content))
+                elif node_name == "tools":
+                    st.caption("✅ Tool finished.")
